@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#071c27">
+<title>Monitor pogodowy — Open-Meteo API</title>
+<style>
+:root{
+  --bg:#081a24;
+  --card:#102733;
+  --panel:#163441;
+  --line:#284653;
+  --text:#eaf7f6;
+  --muted:#9bb6bf;
+  --mint:#64e5c2;
+  --blue:#70bfff;
+  --violet:#a895ff;
+  --warn:#ffbd69;
+  --err:#ed8091;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1120px;margin:auto;padding:22px}
+button,input,select{font:inherit}
+.hero{position:relative;overflow:hidden;border-radius:24px;padding:clamp(24px,4.5vw,44px);background:radial-gradient(ellipse at 85% 20%,#255d70,transparent 45%),linear-gradient(125deg,#091a28,#183b48 58%,#173c35);border:1px solid #315463;margin-bottom:20px}
+.hero h1{font-size:clamp(28px,5vw,46px);letter-spacing:-1.5px;line-height:1.1;margin:12px 0 10px}
+.hero h1 em{font-style:normal;color:var(--mint)}
+.hero p{max-width:650px;color:#c6e0e4;margin:0}
+.eyebrow{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--mint);font-weight:800}
+
+.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:18px}
+.filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:end}
+.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:600}
+.field select,.field input{width:100%;padding:10px 12px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;outline:none}
+.field select:focus,.field input:focus{border-color:var(--mint)}
+
+.btn{border:0;border-radius:10px;padding:10px 16px;background:#287a70;color:#fff;font-weight:750;cursor:pointer;transition:.2s;white-space:nowrap}
+.btn:hover:not(:disabled){filter:brightness(1.15);transform:translateY(-1px)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn.secondary{background:var(--panel);border:1px solid var(--line);color:var(--text)}
+
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:14px}
+.kpi span{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+.kpi strong{display:block;font-size:22px;margin-top:4px;color:var(--mint);font-variant-numeric:tabular-nums}
+.kpi small{color:var(--muted);font-size:12px}
+
+.status-box{border-radius:12px;padding:12px 15px;margin-bottom:16px;font-size:13.5px;display:none}
+.status-box.show{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.status-box.info{background:#70bfff18;border:1px solid #70bfff55;color:#d6ecff}
+.status-box.error{background:#ed80911c;border:1px solid #ed809177;color:#ffd8de}
+
+.chart-wrap{position:relative}
+canvas{width:100%;height:auto;display:block;background:var(--panel);border-radius:12px;border:1px solid var(--line)}
+.legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--muted)}
+.legend span i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+
+.table-wrap{overflow-x:auto;border-radius:12px;border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--panel)}
+th,td{padding:10px 13px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{background:#122b37;color:var(--mint);font-size:12px;text-transform:uppercase;letter-spacing:.7px;cursor:pointer;user-select:none}
+th:hover{background:#193949}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:#1b3e4e66}
+
+.footer{border-top:1px solid var(--line);padding:18px 0;margin-top:24px;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+
+@media(max-width:860px){
+  .filters,.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:520px){
+  main{padding:13px}
+  .filters,.kpis{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <div class="eyebrow">DANE RZECZYWISTE · PUBLICZNE API OPEN-METEO</div>
+    <h1>Prognoza i warunki <em>na żywo.</em></h1>
+    <p>Aplikacja pobiera aktualne i godzinowe dane pogodowe bezpośrednio z publicznego API Open-Meteo (bez klucza API). Filtruj lokalizację, horyzont czasowy, minimalną temperaturę oraz sortuj wyniki.</p>
+  </header>
+
+  <section class="panel" aria-label="Filtry danych">
+    <div class="filters">
+      <div class="field">
+        <label for="citySelect">Lokalizacja</label>
+        <select id="citySelect">
+          <option value="51.1079,17.0385,Wrocław">Wrocław (51.11°N, 17.04°E)</option>
+          <option value="52.2297,21.0122,Warszawa">Warszawa (52.23°N, 21.01°E)</option>
+          <option value="50.0647,19.9450,Kraków">Kraków (50.06°N, 19.95°E)</option>
+          <option value="54.3520,18.6466,Gdańsk">Gdańsk (54.35°N, 18.65°E)</option>
+          <option value="52.4064,16.9252,Poznań">Poznań (52.41°N, 16.93°E)</option>
+          <option value="custom">Własne współrzędne...</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="daysSelect">Horyzont prognozy</label>
+        <select id="daysSelect">
+          <option value="1">Najbliższe 24 godziny (1 dzień)</option>
+          <option value="2">48 godzin (2 dni)</option>
+          <option value="3" selected>72 godziny (3 dni)</option>
+          <option value="7">7 dni (168 godzin)</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="minTempInput">Filtr: min. temperatura (°C)</label>
+        <input id="minTempInput" type="number" step="0.5" placeholder="np. 0 lub -5">
+      </div>
+
+      <div class="field" style="display:flex;gap:8px">
+        <button id="refreshBtn" class="btn" type="button" style="flex:1">↻ Odśwież dane</button>
+        <button id="clearFilterBtn" class="btn secondary" type="button" title="Wyczyść filtry">Wyczyść</button>
+      </div>
+    </div>
+
+    <div id="customCoordsRow" style="display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px">
+      <div class="field">
+        <label for="latInput">Szerokość geograficzna (lat)</label>
+        <input id="latInput" type="number" step="0.0001" value="51.1079">
+      </div>
+      <div class="field">
+        <label for="lonInput">Długość geograficzna (lon)</label>
+        <input id="lonInput" type="number" step="0.0001" value="17.0385">
+      </div>
+      <div class="field">
+        <label for="customNameInput">Nazwa miejsca</label>
+        <input id="customNameInput" type="text" value="Własna lokalizacja">
+      </div>
+    </div>
+  </section>
+
+  <div id="statusBox" class="status-box" role="status" aria-live="polite"></div>
+
+  <section class="kpis" aria-label="Podsumowanie warunków">
+    <div class="kpi">
+      <span>Temperatura teraz</span>
+      <strong id="kpiTemp">—</strong>
+      <small id="kpiCity">Lokalizacja: —</small>
+    </div>
+    <div class="kpi">
+      <span>Wilgotność / Wiatr</span>
+      <strong id="kpiHumWind">—</strong>
+      <small>Wilgotność wzgl. i wiatr 10 m</small>
+    </div>
+    <div class="kpi">
+      <span>Śr. temp. (po filtrze)</span>
+      <strong id="kpiAvg">—</strong>
+      <small id="kpiCount">Rekordów: 0</small>
+    </div>
+    <div class="kpi">
+      <span>Zakres temp. (filtr)</span>
+      <strong id="kpiRange">—</strong>
+      <small>Min — Max (°C)</small>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+      <b>Wykres godzinowy: temperatura (°C) i prędkość wiatru (km/h)</b>
+      <span class="field" style="margin:0">
+        <select id="metricMode" aria-label="Tryb wykresu" style="padding:6px 10px;font-size:12.5px">
+          <option value="both">Temperatura + Wiatr</option>
+          <option value="temp">Tylko temperatura (°C)</option>
+          <option value="wind">Tylko wiatr (km/h)</option>
+        </select>
+      </span>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="weatherChart" width="1040" height="320" aria-label="Wykres prognozy pogody"></canvas>
+    </div>
+    <div class="legend">
+      <span><i style="background:#64e5c2"></i>Temperatura (°C)</span>
+      <span><i style="background:#70bfff"></i>Prędkość wiatru (km/h)</span>
+      <span><i style="background:#ffbd69"></i>Szansa opadów (%)</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+      <b>Szczegółowa tabela pomiarów / prognozy</b>
+      <span style="font-size:12px;color:var(--muted)">Kliknij nagłówek kolumny, aby posortować dane</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th data-sort="time">Czas ↕</th>
+            <th data-sort="temp">Temperatura (°C) ↕</th>
+            <th data-sort="humidity">Wilgotność (%) ↕</th>
+            <th data-sort="precip">Szansa opadów (%) ↕</th>
+            <th data-sort="wind">Wiatr (km/h) ↕</th>
+            <th data-sort="condition">Warunki</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody">
+          <tr><td colspan="6" style="text-align:center;color:var(--muted)">Ładowanie danych...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <span>Źródło danych: Open-Meteo Forecast API (CC BY 4.0)</span>
+    <span id="lastUpdate">Ostatnia aktualizacja: —</span>
+  </footer>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+
+  let rawRows = [];
+  let sortKey = 'time';
+  let sortAsc = true;
+  let currentController = null;
+
+  const wmoMap = {
+    0: 'Bezchmurnie',
+    1: 'Głównie bezchmurnie',
+    2: 'Częściowe zachmurzenie',
+    3: 'Zachmurzenie całkowite',
+    45: 'Mgła',
+    48: 'Szadź / mgła',
+    51: 'Słaba mżawka',
+    53: 'Umiarkowana mżawka',
+    55: 'Gęsta mżawka',
+    61: 'Słaby deszcz',
+    63: 'Umiarkowany deszcz',
+    65: 'Silny deszcz',
+    71: 'Słaby śnieg',
+    73: 'Umiarkowany śnieg',
+    75: 'Silny śnieg',
+    80: 'Przelotny deszcz',
+    81: 'Umiarkowany przelotny deszcz',
+    82: 'Silny przelotny deszcz',
+    95: 'Burza'
+  };
+
+  function showStatus(type, msg, canRetry = false) {
+    const box = $('statusBox');
+    box.className = `status-box show ${type}`;
+    box.innerHTML = `
+      <span>${msg}</span>
+      ${canRetry ? '<button type="button" class="btn secondary" id="retryInlineBtn" style="padding:6px 12px;font-size:12px">Spróbuj ponownie</button>' : ''}
+    `;
+    const retryBtn = $('retryInlineBtn');
+    if (retryBtn) retryBtn.onclick = () => fetchWeatherData();
+  }
+
+  function hideStatus() {
+    const box = $('statusBox');
+    box.className = 'status-box';
+    box.innerHTML = '';
+  }
+
+  function getLocationParams() {
+    const sel = $('citySelect').value;
+    if (sel === 'custom') {
+      const lat = parseFloat($('latInput').value);
+      const lon = parseFloat($('lonInput').value);
+      const name = ($('customNameInput').value || 'Własna lokalizacja').trim();
+      if (isNaN(lat) || isNaN(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+        throw new Error('Podaj poprawne współrzędne geograficzne: szerokość od -90 do 90, długość od -180 do 180.');
+      }
+      return { lat, lon, name };
+    }
+    const [latStr, lonStr, name] = sel.split(',');
+    return { lat: parseFloat(latStr), lon: parseFloat(lonStr), name };
+  }
+
+  async function fetchWeatherData() {
+    let loc;
+    try {
+      loc = getLocationParams();
+    } catch (err) {
+      showStatus('error', `Błąd walidacji parametrów: ${err.message}`);
+      return;
+    }
+
+    if (currentController) currentController.abort();
+    currentController = new AbortController();
+
+    const days = parseInt($('daysSelect').value, 10) || 3;
+    const url = new URL('https://api.open-meteo.com/v1/forecast');
+    url.searchParams.set('latitude', loc.lat);
+    url.searchParams.set('longitude', loc.lon);
+    url.searchParams.set('current', 'temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code');
+    url.searchParams.set('hourly', 'temperature_2m,relative_humidity_2m,precipitation_probability,wind_speed_10m,weather_code');
+    url.searchParams.set('forecast_days', String(days));
+    url.searchParams.set('timezone', 'auto');
+
+    $('refreshBtn').disabled = true;
+    showStatus('info', `Pobieranie danych dla lokalizacji: <b>${loc.name}</b>...`);
+
+    const timeoutId = setTimeout(() => currentController.abort(), 12000);
+
+    try {
+      const res = await fetch(url.toString(), { signal: currentController.signal });
+      clearTimeout(timeoutId);
+
+      if (!res.ok) {
+        throw new Error(`Serwer API zwrócił błąd HTTP ${res.status} (${res.statusText || 'nieznany błąd'}).`);
+      }
+
+      const data = await res.json();
+      if (!data.hourly || !Array.isArray(data.hourly.time) || data.hourly.time.length === 0) {
+        throw new Error('Odpowiedź API nie zawiera kompletnych danych godzinowych.');
+      }
+
+      const h = data.hourly;
+      rawRows = h.time.map((t, idx) => ({
+        time: t,
+        temp: h.temperature_2m?.[idx] ?? null,
+        humidity: h.relative_humidity_2m?.[idx] ?? null,
+        precip: h.precipitation_probability?.[idx] ?? 0,
+        wind: h.wind_speed_10m?.[idx] ?? null,
+        code: h.weather_code?.[idx] ?? 0,
+        condition: wmoMap[h.weather_code?.[idx]] ?? `Kod WMO ${h.weather_code?.[idx] ?? '—'}`
+      })).filter(r => r.temp !== null && r.wind !== null);
+
+      const cur = data.current || {};
+      $('kpiTemp').textContent = cur.temperature_2m !== undefined ? `${cur.temperature_2m.toFixed(1)} °C` : '—';
+      $('kpiCity').textContent = `${loc.name} · ${wmoMap[cur.weather_code] || 'Aktualnie'}`;
+      $('kpiHumWind').textContent = `${cur.relative_humidity_2m ?? '—'}% · ${cur.wind_speed_10m !== undefined ? cur.wind_speed_10m.toFixed(1) : '—'} km/h`;
+      $('lastUpdate').textContent = `Ostatnia aktualizacja: ${new Date().toLocaleTimeString('pl-PL')}`;
+
+      hideStatus();
+      renderFilteredView();
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err.name === 'AbortError') {
+        showStatus('error', 'Przekroczono czas oczekiwania na odpowiedź API lub przerwano żądanie.', true);
+      } else {
+        showStatus('error', `Nie udało się pobrać danych: ${err.message}`, true);
+      }
+      if (rawRows.length === 0) {
+        $('tableBody').innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--err)">Brak danych do wyświetlenia z powodu błędu pobierania.</td></tr>';
+      }
+    } finally {
+      $('refreshBtn').disabled = false;
+    }
+  }
+
+  function getFilteredAndSortedRows() {
+    const minTempRaw = $('minTempInput').value.trim();
+    const hasMinTemp = minTempRaw !== '' && !isNaN(parseFloat(minTempRaw));
+    const minTemp = hasMinTemp ? parseFloat(minTempRaw) : null;
+
+    let rows = rawRows.filter(r => {
+      if (hasMinTemp && r.temp < minTemp) return false;
+      return true;
+    });
+
+    rows.sort((a, b) => {
+      let va = a[sortKey];
+      let vb = b[sortKey];
+      if (typeof va === 'string') {
+        return sortAsc ? va.localeCompare(vb, 'pl') : vb.localeCompare(va, 'pl');
+      }
+      return sortAsc ? (va - vb) : (vb - va);
+    });
+
+    return rows;
+  }
+
+  function updateKPIs(rows) {
+    $('kpiCount').textContent = `Spełnia filtr: ${rows.length} z ${rawRows.length} godz.`;
+    if (!rows.length) {
+      $('kpiAvg').textContent = '—';
+      $('kpiRange').textContent = '—';
+      return;
+    }
+    const temps = rows.map(r => r.temp);
+    const avg = temps.reduce((acc, v) => acc + v, 0) / temps.length;
+    const minT = Math.min(...temps);
+    const maxT = Math.max(...temps);
+    $('kpiAvg').textContent = `${avg.toFixed(1)} °C`;
+    $('kpiRange').textContent = `${minT.toFixed(1)}° … ${maxT.toFixed(1)}°`;
+  }
+
+  function drawChart(rows) {
+    const canvas = $('weatherChart');
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    if (!rows.length) {
+      ctx.fillStyle = '#9bb6bf';
+      ctx.font = '15px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText('Brak rekordów spełniających wybrane kryteria filtrowania.', w / 2, h / 2);
+      return;
+    }
+
+    const mode = $('metricMode').value;
+    const padL = 56, padR = 54, padT = 24, padB = 46;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+
+    const temps = rows.map(r => r.temp);
+    const winds = rows.map(r => r.wind);
+
+    let minT = Math.floor(Math.min(...temps) - 1);
+    let maxT = Math.ceil(Math.max(...temps) + 1);
+    if (minT === maxT) { minT -= 2; maxT += 2; }
+
+    let minW = 0;
+    let maxW = Math.max(10, Math.ceil(Math.max(...winds) * 1.15));
+
+    // Siatka pozioma i etykiety osi
+    ctx.font = '11px system-ui';
+    for (let i = 0; i <= 5; i++) {
+      const y = padT + (plotH * i) / 5;
+      ctx.strokeStyle = '#284653';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(w - padR, y);
+      ctx.stroke();
+
+      if (mode !== 'wind') {
+        const tVal = maxT - ((maxT - minT) * i) / 5;
+        ctx.fillStyle = '#64e5c2';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${tVal.toFixed(0)}°C`, padL - 8, y + 4);
+      }
+
+      if (mode !== 'temp') {
+        const wVal = maxW - ((maxW - minW) * i) / 5;
+        ctx.fillStyle = '#70bfff';
+        ctx.textAlign = 'left';
+        ctx.fillText(`${wVal.toFixed(0)} km/h`, w - padR + 8, y + 4);
+      }
+    }
+
+    const xAt = idx => rows.length === 1 ? padL + plotW / 2 : padL + (idx / (rows.length - 1)) * plotW;
+    const yTemp = t => padT + ((maxT - t) / (maxT - minT)) * plotH;
+    const yWind = v => padT + ((maxW - v) / (maxW - minW)) * plotH;
+
+    // Etykiety czasu na osi X
+    const stepX = Math.max(1, Math.ceil(rows.length / 8));
+    ctx.fillStyle = '#9bb6bf';
+    ctx.textAlign = 'center';
+    rows.forEach((r, idx) => {
+      if (idx % stepX === 0 || idx === rows.length - 1) {
+        const label = r.time.replace('T', ' ').slice(5, 16);
+        ctx.fillText(label, xAt(idx), h - 14);
+      }
+    });
+
+    // Słupki szansy opadów (w tle)
+    rows.forEach((r, idx) => {
+      if (r.precip > 0) {
+        const barH = (r.precip / 100) * plotH * 0.35;
+        const barW = Math.max(3, Math.min(14, (plotW / rows.length) * 0.45));
+        ctx.fillStyle = '#ffbd6933';
+        ctx.fillRect(xAt(idx) - barW / 2, padT + plotH - barH, barW, barH);
+      }
+    });
+
+    // Linia wiatru
+    if (mode !== 'temp') {
+      ctx.strokeStyle = '#70bfff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      rows.forEach((r, idx) => {
+        const x = xAt(idx), y = yWind(r.wind);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    // Linia temperatury
+    if (mode !== 'wind') {
+      ctx.strokeStyle = '#64e5c2';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      rows.forEach((r, idx) => {
+        const x = xAt(idx), y = yTemp(r.temp);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      if (rows.length <= 48) {
+        rows.forEach((r, idx) => {
+          ctx.fillStyle = '#64e5c2';
+          ctx.beginPath();
+          ctx.arc(xAt(idx), yTemp(r.temp), 3, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    }
+  }
+
+  function renderTable(rows) {
+    const tbody = $('tableBody');
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted)">Brak pomiarów spełniających podany filtr temperatury.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = rows.map(r => `
+      <tr>
+        <td>${r.time.replace('T', ' ')}</td>
+        <td><strong style="color:var(--mint)">${r.temp.toFixed(1)} °C</strong></td>
+        <td>${r.humidity ?? '—'}%</td>
+        <td>${r.precip}%</td>
+        <td>${r.wind.toFixed(1)} km/h</td>
+        <td>${r.condition}</td>
+      </tr>
+    `).join('');
+  }
+
+  function renderFilteredView() {
+    const rows = getFilteredAndSortedRows();
+    updateKPIs(rows);
+    drawChart(rows);
+    renderTable(rows);
+  }
+
+  $('citySelect').onchange = () => {
+    $('customCoordsRow').style.display = $('citySelect').value === 'custom' ? 'grid' : 'none';
+    if ($('citySelect').value !== 'custom') fetchWeatherData();
+  };
+
+  $('daysSelect').onchange = fetchWeatherData;
+  $('refreshBtn').onclick = fetchWeatherData;
+  $('minTempInput').oninput = renderFilteredView;
+  $('metricMode').onchange = () => drawChart(getFilteredAndSortedRows());
+
+  $('clearFilterBtn').onclick = () => {
+    $('minTempInput').value = '';
+    $('metricMode').value = 'both';
+    sortKey = 'time';
+    sortAsc = true;
+    renderFilteredView();
+  };
+
+  document.querySelectorAll('th[data-sort]').forEach(th => {
+    th.onclick = () => {
+      const key = th.dataset.sort;
+      if (sortKey === key) sortAsc = !sortAsc;
+      else {
+        sortKey = key;
+        sortAsc = true;
+      }
+      renderFilteredView();
+    };
+  });
+
+  fetchWeatherData();
+})();
+</script>
+</body>
+</html>
